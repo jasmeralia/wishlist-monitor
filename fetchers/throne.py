@@ -106,7 +106,9 @@ def _extract_items_next_data(html: str, slug: str = "") -> list[Item] | None:
                 break
         currency = it.get("currency") or it.get("currencyCode") or "USD"
         url = it.get("url") or it.get("productUrl") or it.get("url_path") or ""
-        uuid_id = it.get("id") or it.get("itemId") or it.get("uuid")
+        # Throne's itemId identifies the wishlist item across payload variants;
+        # `id` can change while the same item remains on the wishlist.
+        uuid_id = it.get("itemId") or it.get("id") or it.get("uuid")
         if not url and slug and uuid_id:
             url = f"https://throne.com/{slug}/item/{uuid_id}"
 
@@ -120,7 +122,8 @@ def _extract_items_next_data(html: str, slug: str = "") -> list[Item] | None:
 
         image = str(image_val) if image_val is not None else ""
         item_id = (
-            it.get("id")
+            it.get("itemId")
+            or it.get("id")
             or it.get("uuid")
             or (url and hashlib.sha1(url.encode()).hexdigest())
         )

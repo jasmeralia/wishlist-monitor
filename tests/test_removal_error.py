@@ -140,17 +140,18 @@ def test_complete_fetch_persists_legitimate_removal(monitor_state: None) -> None
     assert _event_count("removed") == 1
 
 
-def test_relative_drop_guard_skips_suspicious_complete_fetch(
-    monitor_state: None,
+@pytest.mark.parametrize("platform", ["amazon", "throne"])
+def test_relative_drop_guard_logs_error_and_skips_suspicious_complete_fetch(
+    monitor_state: None, caplog: pytest.LogCaptureFixture, platform: str
 ) -> None:
     """Large proportional drops are blocked even if marked complete."""
     previous = [_item(str(i)) for i in range(51)]
-    _seed_items("fake", "wishlist-1", previous)
+    _seed_items(platform, "wishlist-1", previous)
     monitor.REMOVAL_DROP_PERCENT_THRESHOLD = 10
     monitor.REMOVAL_MIN_PREVIOUS_COUNT_FOR_DROP_GUARD = 10
 
     _run_with_fetcher(
-        "fake",
+        platform,
         lambda _identifier, _name, **_kwargs: FetchResult(
             items=[_item(str(i)) for i in range(41)],
             dump_paths=[],
@@ -158,9 +159,13 @@ def test_relative_drop_guard_skips_suspicious_complete_fetch(
         ),
     )
 
-    remaining = storage.get_previous_items("fake", "wishlist-1")
+    remaining = storage.get_previous_items(platform, "wishlist-1")
     assert len(remaining) == 51
     assert _event_count("removed") == 0
+    assert any(
+        record.levelno == 40 and "REMOVAL DROP GUARD TRIGGERED" in record.message
+        for record in caplog.records
+    )
 
 
 def test_relative_drop_guard_allows_small_removal_count(
@@ -206,7 +211,9 @@ def test_zero_item_fetch_with_prior_state_preserves_rows(
     assert _event_count("removed") == 0
 
 
-def test_absolute_removal_threshold_preserves_rows(monitor_state: None) -> None:
+def test_absolute_removal_threshold_logs_error_and_preserves_rows(
+    monitor_state: None, caplog: pytest.LogCaptureFixture
+) -> None:
     """The existing absolute removal threshold still blocks large removals."""
     previous = [_item(str(i)) for i in range(25)]
     _seed_items("fake", "wishlist-1", previous)
@@ -224,6 +231,10 @@ def test_absolute_removal_threshold_preserves_rows(monitor_state: None) -> None:
     remaining = storage.get_previous_items("fake", "wishlist-1")
     assert len(remaining) == 25
     assert _event_count("removed") == 0
+    assert any(
+        record.levelno == 40 and "REMOVAL THRESHOLD EXCEEDED" in record.message
+        for record in caplog.records
+    )
 
 
 @pytest.fixture()
