@@ -30,6 +30,9 @@ MODE = os.getenv("MODE", "daemon").lower()  # "daemon" or "once"
 CONFIG_PATH = os.getenv("CONFIG_PATH", "/data/config.json")
 REMOVAL_THRESHOLD = env_int("REMOVAL_THRESHOLD", 20, 1)
 REMOVAL_DROP_PERCENT_THRESHOLD = env_int("REMOVAL_DROP_PERCENT_THRESHOLD", 25, 1)
+REMOVAL_MIN_COUNT_FOR_DROP_GUARD = env_int(
+    "REMOVAL_MIN_COUNT_FOR_DROP_GUARD", 10, 1
+)
 REMOVAL_MIN_PREVIOUS_COUNT_FOR_DROP_GUARD = env_int(
     "REMOVAL_MIN_PREVIOUS_COUNT_FOR_DROP_GUARD", 10, 1
 )
@@ -122,6 +125,7 @@ def _removal_guard_triggered(  # pylint: disable=too-many-arguments,too-many-pos
     """Log and return True if a removal-safety guard should abort this cycle."""
     if (
         previous_count >= REMOVAL_MIN_PREVIOUS_COUNT_FOR_DROP_GUARD
+        and len(removed) >= REMOVAL_MIN_COUNT_FOR_DROP_GUARD
         and new_count < previous_count
     ):
         drop_pct = (previous_count - new_count) * 100.0 / previous_count
@@ -129,6 +133,7 @@ def _removal_guard_triggered(  # pylint: disable=too-many-arguments,too-many-pos
             logger.warning(
                 "REMOVAL DROP GUARD TRIGGERED for %s '%s' (%s): "
                 "count dropped from %d to %d (%.1f%%, threshold=%d%%). "
+                "Removed-item minimum=%d. "
                 "Skipping database save and notifications. "
                 "This may indicate a partial scrape/parse failure.",
                 platform,
@@ -138,6 +143,7 @@ def _removal_guard_triggered(  # pylint: disable=too-many-arguments,too-many-pos
                 new_count,
                 drop_pct,
                 REMOVAL_DROP_PERCENT_THRESHOLD,
+                REMOVAL_MIN_COUNT_FOR_DROP_GUARD,
             )
             logger.warning(
                 "Drop guard diagnostics — previous_count=%d, fetched_count=%d, "

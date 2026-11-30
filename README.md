@@ -316,6 +316,18 @@ If either the previous or current price is unknown, changes are always included.
 - Both default to `true`, preserving the previous behavior. These are process-wide defaults;
   per-wishlist or per-user overrides may be added if/when multi-user support lands.
 
+### Removal guards
+
+The relative-drop guard only applies when at least
+`REMOVAL_MIN_COUNT_FOR_DROP_GUARD` items are missing (default `10`). This keeps a
+few normal removals from a small wishlist from being rejected solely because
+they represent a large percentage of that list. The separate absolute
+`REMOVAL_THRESHOLD` guard still blocks large removal counts.
+
+```bash
+REMOVAL_MIN_COUNT_FOR_DROP_GUARD="10"
+```
+
 ### Amazon-specific tuning
 
 ```bash

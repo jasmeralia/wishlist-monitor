@@ -82,6 +82,7 @@ Ruff uses its defaults (line length 88).
 | `DB_PATH` | `/data/wishlist_state.sqlite3` | SQLite database |
 | `POLL_MINUTES` | `10` | Default poll interval |
 | `REMOVAL_THRESHOLD` | `20` | Max removals before skipping diff (scrape guard) |
+| `REMOVAL_MIN_COUNT_FOR_DROP_GUARD` | `10` | Minimum missing items before the relative-drop guard applies |
 | `EMAIL_FROM` | — | Sender address |
 | `SMTP_HOST` | — | SMTP server hostname |
 | `SMTP_PORT` | `587` | SMTP port |

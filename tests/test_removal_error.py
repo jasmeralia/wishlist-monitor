@@ -52,6 +52,7 @@ def monitor_state(tmp_path: Path) -> Iterator[None]:
     old_db_path = storage.DB_PATH
     old_fetchers = monitor.FETCHERS.copy()
     old_drop_threshold = monitor.REMOVAL_DROP_PERCENT_THRESHOLD
+    old_drop_min_count = monitor.REMOVAL_MIN_COUNT_FOR_DROP_GUARD
     old_drop_min = monitor.REMOVAL_MIN_PREVIOUS_COUNT_FOR_DROP_GUARD
     storage.DB_PATH = str(tmp_path / "state.sqlite3")
     storage.ensure_db()
@@ -62,6 +63,7 @@ def monitor_state(tmp_path: Path) -> Iterator[None]:
         monitor.FETCHERS.clear()
         monitor.FETCHERS.update(old_fetchers)
         monitor.REMOVAL_DROP_PERCENT_THRESHOLD = old_drop_threshold
+        monitor.REMOVAL_MIN_COUNT_FOR_DROP_GUARD = old_drop_min_count
         monitor.REMOVAL_MIN_PREVIOUS_COUNT_FOR_DROP_GUARD = old_drop_min
 
 
@@ -150,7 +152,7 @@ def test_relative_drop_guard_skips_suspicious_complete_fetch(
     _run_with_fetcher(
         "fake",
         lambda _identifier, _name, **_kwargs: FetchResult(
-            items=[_item(str(i)) for i in range(43)],
+            items=[_item(str(i)) for i in range(41)],
             dump_paths=[],
             complete=True,
         ),
@@ -159,6 +161,28 @@ def test_relative_drop_guard_skips_suspicious_complete_fetch(
     remaining = storage.get_previous_items("fake", "wishlist-1")
     assert len(remaining) == 51
     assert _event_count("removed") == 0
+
+
+def test_relative_drop_guard_allows_small_removal_count(
+    monitor_state: None,
+) -> None:
+    """A few expected removals from a small wishlist do not trip the ratio guard."""
+    previous = [_item(str(i)) for i in range(10)]
+    _seed_items("fake", "wishlist-1", previous)
+
+    with mock.patch.object(monitor, "send_email"):
+        _run_with_fetcher(
+            "fake",
+            lambda _identifier, _name, **_kwargs: FetchResult(
+                items=[_item(str(i)) for i in range(7)],
+                dump_paths=[],
+                complete=True,
+            ),
+        )
+
+    remaining = storage.get_previous_items("fake", "wishlist-1")
+    assert set(remaining) == {str(i) for i in range(7)}
+    assert _event_count("removed") == 3
 
 
 def test_zero_item_fetch_with_prior_state_preserves_rows(
