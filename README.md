@@ -1,10 +1,15 @@
-# Unified Wishlist Monitor (Amazon + Throne + Honey Birdette)
+# Unified Wishlist Monitor (Amazon + Throne)
 
 [![codecov](https://codecov.io/gh/jasmeralia/wishlist-monitor/graph/badge.svg)](https://codecov.io/gh/jasmeralia/wishlist-monitor)
 
-This project monitors **Amazon** and **Throne** wishlists, and live markdowns on
-**Honey Birdette**'s US storefront in configured categories/sizes, detects changes,
-and sends HTML email reports whenever items are:
+This project monitors **Amazon** and **Throne** wishlists, detects changes, and
+sends HTML email reports whenever items are:
+
+> Honey Birdette support is temporarily disabled while its fetcher is revamped.
+> Existing `honeybirdette` entries are not processed; remove or disable them in
+> your configuration until support returns. The configuration notes below are
+> retained as reference for the later revamp. Existing Honey Birdette database
+> rows are left untouched and may remain visible as stale state.
 
 - Added  
 - Removed  
@@ -32,9 +37,8 @@ It provides:
 
 - Amazon wishlists (using the mobile site with retry logic and CAPTCHA handling)
 - Throne wishlists (parsing Next.js JSON, JSON-LD, and HTML grid layouts)
-- Honey Birdette live markdowns (scanning the US storefront's Shopify catalog for
-  configured category/size matches; see
-  [Honey Birdette configuration](#honey-birdette-configuration))
+- Honey Birdette fetcher implementation is retained for the planned revamp, but
+  is not currently registered or supported.
 
 ### HTML email reports
 
@@ -144,24 +148,6 @@ The monitor is configured via a single JSON file, typically mounted at `/data/co
       "name": "Morgan Personal Deals",
       "identifier": "https://www.amazon.com/hz/wishlist/ls/XYZ987"
       // Uses global EMAIL_TO and global POLL_MINUTES
-    },
-    {
-      "platform": "honeybirdette",
-      "name": "Honey Birdette Sale Watch",
-      "identifier": "us",
-      "poll_minutes": 360,
-      "options": {
-        "sale_only": true,
-        "matches": [
-          {"type": "bra", "band": "34", "cup": "C"},
-          {"type": "thong", "size": "M"},
-          {"type": "sheers", "size": "M"}
-        ]
-      },
-      "notifications": {
-        "removed": false,
-        "price_increase": false
-      }
     }
   ]
 }
@@ -169,21 +155,18 @@ The monitor is configured via a single JSON file, typically mounted at `/data/co
 
 ### Required fields
 
-- `platform`: `"amazon"`, `"throne"`, or `"honeybirdette"`
+- `platform`: `"amazon"` or `"throne"` (Honey Birdette support is paused)
 - `name`: a human-readable label used in logs and emails
 - `identifier`:
   - Amazon: wishlist URL or ID
   - Throne: username or full URL
-  - Honey Birdette: a storefront domain/URL (e.g. `"us.honeybirdette.com"`), or
-    any other value to use the default US storefront
 
 ### Optional fields
 
 - `recipients`: array of email addresses for this wishlist  
 - `poll_minutes`: integer polling interval in minutes (per wishlist)  
 - `enabled`: boolean, defaults to `true` (set to `false` to skip this entry)
-- `options`: platform-specific settings (currently used by Honey Birdette; see
-  [Honey Birdette configuration](#honey-birdette-configuration))
+- `options`: reserved for platform-specific settings
 - `notifications`: per-source overrides for which change types email; see
   [Per-wishlist notification policy](#per-wishlist-notification-policy)
 
@@ -192,15 +175,13 @@ If both `recipients` and `EMAIL_TO` are effectively empty, no email is sent and 
 
 ---
 
-## Honey Birdette configuration
+## Honey Birdette configuration (paused reference)
 
-Honey Birdette is monitored differently from Amazon/Throne: instead of a single
-wishlist URL, the fetcher scans Honey Birdette's live US storefront catalog
-(via its public Shopify `/products.json` endpoint — there's no dependable
-sale-collection URL to rely on) and looks for variants in the categories/sizes
-you configure that carry a **genuine live markdown**
-(`compare_at_price > price`), not just a promotional banner or stale
-search-engine result.
+The retained Honey Birdette fetcher scans the live US storefront catalog through
+its public Shopify `/products.json` endpoint. There is no dependable sale
+collection URL; it matches configured categories and sizes against variants with
+a **genuine live markdown** (`compare_at_price > price`), rather than promotional
+banners or stale search-engine results.
 
 ```json
 {
@@ -361,16 +342,13 @@ THRONE_DEBUG_LOG_SAMPLES="true"  # log a few parsed items when debug logging is 
 ### Honey Birdette fetcher
 
 ```bash
-HONEYBIRDETTE_MAX_PAGES="20"              # max /products.json pages fetched per poll
-HONEYBIRDETTE_MIN_PRODUCTS="50"           # below this catalog size, the fetch fails closed
-HONEYBIRDETTE_PAGE_SLEEP_SECONDS="1"      # delay between successive catalog page fetches
-HONEYBIRDETTE_USER_AGENT="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+# Honey Birdette tuning variables are dormant while support is paused.
 ```
 
-- `HONEYBIRDETTE_MIN_PRODUCTS` is a scrape-safety guard: if the live catalog
+- `HONEYBIRDETTE_MIN_PRODUCTS` (dormant) was a scrape-safety guard: if the live catalog
   comes back smaller than this, the fetch is treated as incomplete rather than
   a real (implausibly small) storefront.
-- `HONEYBIRDETTE_MAX_PAGES` bounds catalog pagination, matching the pattern
+- `HONEYBIRDETTE_MAX_PAGES` bounded catalog pagination, matching the pattern
   used by `AMAZON_MAX_PAGES` for Amazon.
 
 ### Debug output

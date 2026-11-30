@@ -32,9 +32,9 @@ def _wishlist(**overrides: object) -> dict[str, object]:
     return result
 
 
-def test_fetchers_registry_includes_all_platforms() -> None:
-    """Amazon, Throne, and Honey Birdette are all registered fetchers."""
-    assert set(monitor.FETCHERS) >= {"amazon", "throne", "honeybirdette"}
+def test_fetchers_registry_includes_active_platforms_only() -> None:
+    """Amazon and Throne are active; the Honey Birdette revamp is paused."""
+    assert set(monitor.FETCHERS) == {"amazon", "throne"}
 
 
 @pytest.mark.parametrize(
