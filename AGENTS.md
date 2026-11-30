@@ -6,10 +6,11 @@
 
 ## Project Overview
 
-A Python daemon that polls Amazon and Throne wishlists, and Honey Birdette's live
-US storefront for markdowns in configured categories/sizes, on a configurable
-schedule. It diffs items against a local SQLite database and sends HTML email
-notifications for additions, removals, and price changes.
+A Python daemon that polls Amazon and Throne wishlists on a configurable schedule.
+It diffs items against a local SQLite database and sends HTML email notifications
+for additions, removals, and price changes. Honey Birdette support is temporarily
+disabled in the fetcher registry while its implementation is revamped; its fetcher
+code remains in the repository for reference.
 
 ## Language & Runtime
 
@@ -81,6 +82,7 @@ Ruff uses its defaults (line length 88).
 | `DB_PATH` | `/data/wishlist_state.sqlite3` | SQLite database |
 | `POLL_MINUTES` | `10` | Default poll interval |
 | `REMOVAL_THRESHOLD` | `20` | Max removals before skipping diff (scrape guard) |
+| `REMOVAL_MIN_COUNT_FOR_DROP_GUARD` | `10` | Minimum missing items before the relative-drop guard applies |
 | `EMAIL_FROM` | — | Sender address |
 | `SMTP_HOST` | — | SMTP server hostname |
 | `SMTP_PORT` | `587` | SMTP port |
@@ -96,10 +98,10 @@ Ruff uses its defaults (line length 88).
 | `PRICE_NOTIFY_THRESHOLD` | `20` | Percent price change required before notifying |
 | `NOTIFY_ON_AVAILABILITY_CHANGE` | `true` | Notify when an item becomes unavailable or returns to availability |
 | `NOTIFY_ON_PRICE_INCREASE` | `true` | Notify when a price increases (decreases always notify) |
-| `HONEYBIRDETTE_MAX_PAGES` | `20` | Max `/products.json` pages fetched per Honey Birdette poll |
-| `HONEYBIRDETTE_MIN_PRODUCTS` | `50` | Below this catalog size, the fetch fails closed (incomplete) |
-| `HONEYBIRDETTE_PAGE_SLEEP_SECONDS` | `1` | Delay between successive catalog page fetches |
-| `HONEYBIRDETTE_USER_AGENT` | Chrome-like UA string | User-Agent sent to the Honey Birdette storefront |
+| `HONEYBIRDETTE_MAX_PAGES` | `20` | Dormant while Honey Birdette support is paused |
+| `HONEYBIRDETTE_MIN_PRODUCTS` | `50` | Dormant while Honey Birdette support is paused |
+| `HONEYBIRDETTE_PAGE_SLEEP_SECONDS` | `1` | Dormant while Honey Birdette support is paused |
+| `HONEYBIRDETTE_USER_AGENT` | Chrome-like UA string | Dormant while Honey Birdette support is paused |
 
 ## Config File Format (`config.json`)
 
@@ -118,34 +120,16 @@ Ruff uses its defaults (line length 88).
       "platform": "throne",
       "name": "Someone",
       "identifier": "username"
-    },
-    {
-      "platform": "honeybirdette",
-      "name": "Honey Birdette Sale Watch",
-      "identifier": "us",
-      "poll_minutes": 360,
-      "options": {
-        "sale_only": true,
-        "matches": [
-          {"type": "bra", "band": "34", "cup": "C"},
-          {"type": "thong", "size": "M"},
-          {"type": "sheers", "size": "M"}
-        ]
-      },
-      "notifications": {
-        "added": true,
-        "removed": false,
-        "price_decrease": true,
-        "price_increase": false,
-        "availability": true,
-        "price_decrease_threshold_percent": 0
-      }
     }
   ]
 }
 ```
 
-### Honey Birdette (`platform: "honeybirdette"`)
+### Honey Birdette (`platform: "honeybirdette"`) — paused reference
+
+Honey Birdette is temporarily disabled in `fetchers/__init__.py`. Its implementation
+and configuration notes below are retained for the planned revamp; do not configure
+it as an active wishlist until it is re-registered.
 
 - `identifier`: a base storefront URL/domain (e.g. `"us.honeybirdette.com"`), or any
   other value (e.g. `"us"`) to use the default `https://us.honeybirdette.com`.
