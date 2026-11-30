@@ -131,6 +131,7 @@ def test_next_data_parses_supported_item_shapes() -> None:
     assert by_name["Cent Item"].product_url == "https://throne.com/creator/item/cents"
     assert by_name["Bad Cents"].price_cents == -1
     assert by_name["Large Integer"].price_cents == 1501
+    assert by_name["Large Integer"].item_id == "large-int"
     assert by_name["Large Integer"].image_url == "https://img/extra"
     assert by_name["Small Integer"].price_cents == 980
     assert not by_name["Small Integer"].available
@@ -141,6 +142,35 @@ def test_next_data_parses_supported_item_shapes() -> None:
     assert by_name["Missing Price"].price_cents == -1
     assert by_name["Bad Price"].price_cents == -1
     assert by_name["Bad Price"].item_id
+
+
+def test_next_data_prefers_stable_item_id_over_changing_id() -> None:
+    """A rotating source id must not turn the same Throne item into a new row."""
+    snapshots = [
+        {
+            "id": "transient-1",
+            "itemId": "stable-item",
+            "name": "Same Item",
+            "price": 500,
+        },
+        {
+            "id": "transient-2",
+            "itemId": "stable-item",
+            "name": "Same Item",
+            "price": 500,
+        },
+    ]
+
+    parsed = [
+        throne._extract_items_next_data(
+            _next_data_html({"props": {"items": [snapshot]}}), "creator"
+        )
+        for snapshot in snapshots
+    ]
+
+    assert parsed[0] is not None and parsed[1] is not None
+    assert parsed[0][0].item_id == parsed[1][0].item_id == "stable-item"
+    assert parsed[0][0].product_url == parsed[1][0].product_url
 
 
 @pytest.mark.parametrize(

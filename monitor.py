@@ -128,7 +128,7 @@ def _removal_guard_triggered(  # pylint: disable=too-many-arguments,too-many-pos
     ):
         drop_pct = (previous_count - new_count) * 100.0 / previous_count
         if drop_pct >= REMOVAL_DROP_PERCENT_THRESHOLD:
-            logger.warning(
+            logger.error(
                 "REMOVAL DROP GUARD TRIGGERED for %s '%s' (%s): "
                 "count dropped from %d to %d (%.1f%%, threshold=%d%%). "
                 "Removed-item minimum=%d. "
@@ -164,7 +164,7 @@ def _removal_guard_triggered(  # pylint: disable=too-many-arguments,too-many-pos
             return True
 
     if len(removed) >= REMOVAL_THRESHOLD:
-        logger.warning(
+        logger.error(
             "REMOVAL THRESHOLD EXCEEDED for %s '%s' (%s): "
             "%d items would be removed (threshold=%d). "
             "Skipping database save and notifications. "
