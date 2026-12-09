@@ -81,6 +81,12 @@ def looks_like_captcha_or_block(html: str) -> bool:
     return "type the characters you see in this image" in lower
 
 
+def looks_like_wishlist_error_page(html: str) -> bool:
+    """Detect Amazon's generic error page returned in place of wishlist HTML."""
+    lower = html.lower()
+    return "there was a problem" in lower and "something went wrong" in lower
+
+
 def fetch_page_raw(session: requests.Session, url: str, headers: dict[str, str]) -> str:
     """Fetch a single Amazon wishlist page."""
     logger.debug("Fetching Amazon page: %s", url)
@@ -331,6 +337,21 @@ def fetch_items(
                     )
                     time.sleep(sleep_for)
                     continue
+                if looks_like_wishlist_error_page(html):
+                    logger.error(
+                        "Amazon returned a wishlist error page for '%s' at %s; "
+                        "aborting this run.",
+                        wishlist_name or identifier,
+                        current_url,
+                    )
+                    return FetchResult(
+                        items=all_items,
+                        dump_paths=dump_paths,
+                        complete=False,
+                        failure_reason=(
+                            f"amazon_error_page page={page} url={current_url}"
+                        ),
+                    )
                 break
             except (requests.RequestException, AmazonError) as exc:
                 attempt += 1
