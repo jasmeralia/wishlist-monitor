@@ -125,6 +125,14 @@ def test_looks_like_captcha_accepts_normal_html() -> None:
     assert not amazon.looks_like_captcha_or_block("<html>Wishlist</html>")
 
 
+def test_looks_like_wishlist_error_page_detects_amazon_error() -> None:
+    """Amazon's generic error page is distinguishable from an empty list."""
+    html = "There was a problem. Something went wrong. Please try again later."
+
+    assert amazon.looks_like_wishlist_error_page(html)
+    assert not amazon.looks_like_wishlist_error_page("<html>Your list is empty</html>")
+
+
 @pytest.mark.parametrize("status", (503, 418))
 def test_fetch_page_raw_rejects_error_statuses(status: int) -> None:
     """Amazon HTTP errors become the fetcher's domain exception."""
@@ -240,6 +248,34 @@ def test_fetch_items_handles_empty_page_without_network(
     assert result.complete
     assert result.items == []
     assert fetch.call_count == 1
+
+
+def test_fetch_items_rejects_amazon_error_page_as_incomplete(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An Amazon error page must not be accepted as a completed empty list."""
+    monkeypatch.setattr(amazon, "AMAZON_MIN_SPACING", 0)
+    monkeypatch.setattr(amazon, "_LAST_AMAZON_FETCH_TS", 0.0)
+    monkeypatch.setattr(amazon, "write_dump", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(
+        amazon,
+        "fetch_page_raw",
+        mock.Mock(
+            return_value=(
+                "<html><body>There was a problem. Something went wrong. "
+                "Please try again later.</body></html>"
+            )
+        ),
+    )
+
+    result = amazon.fetch_items("ABC", "List")
+
+    assert not result.complete
+    assert result.items == []
+    assert (
+        result.failure_reason == "amazon_error_page page=0 url="
+        "https://www.amazon.com/gp/aw/ls?lid=ABC&ty=wishlist"
+    )
 
 
 def test_fetch_items_stops_on_duplicate_only_page(
