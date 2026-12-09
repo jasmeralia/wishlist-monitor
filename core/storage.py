@@ -123,6 +123,27 @@ def ensure_db() -> None:
             ON item_observations (platform, wishlist_id, cycle_id)
         """
         )
+        cur.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_item_observations_observed_at
+            ON item_observations (observed_at)
+            """
+        )
+        cur.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_item_observations_list_time
+            ON item_observations (platform, wishlist_id, observed_at)
+            """
+        )
+        cur.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_item_observations_sale_lookup
+            ON item_observations (
+                platform, wishlist_id, item_id, julianday(observed_at), price_cents
+            )
+            WHERE present=1 AND price_cents>0
+            """
+        )
         _ensure_column(cur, "events", "run_id", "TEXT")
         _ensure_column(cur, "events", "cycle_id", "TEXT")
         _ensure_column(cur, "items", "binding", "TEXT NOT NULL DEFAULT ''")

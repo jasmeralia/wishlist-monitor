@@ -71,6 +71,31 @@ def _observations() -> list[
     return [(row[0], row[1], row[2], row[3], row[4], row[5]) for row in rows]
 
 
+def test_observation_indexes_support_explorer_queries(isolated_db: None) -> None:
+    """Observation indexes cover the explorer's anchor and sale lookups."""
+    with storage._connect() as con:
+        anchor_plan = con.execute(
+            "EXPLAIN QUERY PLAN SELECT observed_at FROM item_observations "
+            "WHERE observed_at<>'' ORDER BY observed_at DESC LIMIT 1"
+        ).fetchall()
+        list_plan = con.execute(
+            "EXPLAIN QUERY PLAN SELECT observed_at FROM item_observations "
+            "WHERE platform=? AND wishlist_id=? AND observed_at<>'' "
+            "ORDER BY observed_at DESC LIMIT 1",
+            ("amazon", "wishlist"),
+        ).fetchall()
+        sale_plan = con.execute(
+            "EXPLAIN QUERY PLAN SELECT MAX(price_cents) FROM item_observations "
+            "WHERE platform=? AND wishlist_id=? AND item_id=? AND present=1 "
+            "AND price_cents>0 AND julianday(observed_at)>=julianday(?)",
+            ("amazon", "wishlist", "item", "2026-09-02T00:00:00+00:00"),
+        ).fetchall()
+
+    assert any("idx_item_observations_observed_at" in str(row) for row in anchor_plan)
+    assert any("idx_item_observations_list_time" in str(row) for row in list_plan)
+    assert any("idx_item_observations_sale_lookup" in str(row) for row in sale_plan)
+
+
 def test_save_items_upserts_current_items_and_records_events(
     isolated_db: None,
 ) -> None:

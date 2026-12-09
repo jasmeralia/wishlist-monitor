@@ -607,6 +607,13 @@ produce observations.
 Rows older than `OBSERVATION_RETENTION_DAYS` (default 120) are pruned automatically;
 see [Item observation history retention](#item-observation-history-retention).
 
+The SQLite schema also maintains timestamp indexes for newest-observation and per-list
+freshness lookups, plus a partial covering index for sale-history lookups (`present = 1`
+and positive prices). `ensure_db()` creates these indexes on existing databases as well
+as new ones. They speed up the explorer's startup freshness check, per-list freshness,
+and per-item sale reference query while adding write and disk overhead to observation
+inserts.
+
 ---
 
 ## License
