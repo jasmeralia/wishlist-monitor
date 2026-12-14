@@ -83,7 +83,12 @@ def looks_like_captcha_or_block(html: str) -> bool:
 
 def looks_like_wishlist_error_page(html: str) -> bool:
     """Detect Amazon's generic error page returned in place of wishlist HTML."""
-    lower = html.lower()
+    soup = BeautifulSoup(html, "html.parser")
+    for hidden in soup.select(
+        "script, style, template, [hidden], [aria-hidden='true'], .a-hidden"
+    ):
+        hidden.decompose()
+    lower = soup.get_text(" ", strip=True).lower()
     return "there was a problem" in lower and "something went wrong" in lower
 
 
