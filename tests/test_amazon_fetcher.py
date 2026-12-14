@@ -138,6 +138,8 @@ def test_looks_like_wishlist_error_page_ignores_hidden_alert_templates() -> None
     html = (
         '<div class="a-hidden"><h4>There was a problem</h4>'
         "Something went wrong. Please try again later.</div>"
+        '<div class="aok-hidden"><h4>There was a problem</h4>'
+        "Something went wrong. Please try again later.</div>"
         '<li class="awl-item-wrapper" id="ASIN001">A wishlist item</li>'
     )
 

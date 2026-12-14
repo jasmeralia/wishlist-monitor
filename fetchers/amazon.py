@@ -85,7 +85,7 @@ def looks_like_wishlist_error_page(html: str) -> bool:
     """Detect Amazon's generic error page returned in place of wishlist HTML."""
     soup = BeautifulSoup(html, "html.parser")
     for hidden in soup.select(
-        "script, style, template, [hidden], [aria-hidden='true'], .a-hidden"
+        "script, style, template, [hidden], [aria-hidden='true'], .a-hidden, .aok-hidden"
     ):
         hidden.decompose()
     lower = soup.get_text(" ", strip=True).lower()
