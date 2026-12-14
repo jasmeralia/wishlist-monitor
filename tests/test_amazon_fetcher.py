@@ -127,10 +127,21 @@ def test_looks_like_captcha_accepts_normal_html() -> None:
 
 def test_looks_like_wishlist_error_page_detects_amazon_error() -> None:
     """Amazon's generic error page is distinguishable from an empty list."""
-    html = "There was a problem. Something went wrong. Please try again later."
+    html = "<html><body>There was a problem. Something went wrong. Please try again later.</body></html>"
 
     assert amazon.looks_like_wishlist_error_page(html)
     assert not amazon.looks_like_wishlist_error_page("<html>Your list is empty</html>")
+
+
+def test_looks_like_wishlist_error_page_ignores_hidden_alert_templates() -> None:
+    """Hidden action-error templates in a valid page are not page failures."""
+    html = (
+        '<div class="a-hidden"><h4>There was a problem</h4>'
+        "Something went wrong. Please try again later.</div>"
+        '<li class="awl-item-wrapper" id="ASIN001">A wishlist item</li>'
+    )
+
+    assert not amazon.looks_like_wishlist_error_page(html)
 
 
 @pytest.mark.parametrize("status", (503, 418))
