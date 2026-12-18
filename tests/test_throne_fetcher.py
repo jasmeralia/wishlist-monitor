@@ -69,12 +69,20 @@ def _fallback_shell_html() -> str:
 def test_is_fallback_shell_detects_shell_only() -> None:
     """Only fallback shells are flagged, not populated or malformed pages."""
     assert throne._is_fallback_shell(_fallback_shell_html())
-    assert throne._is_fallback_shell(
-        _next_data_html({"props": {"pageProps": {}}, "page": "/[slug]"})
+    # Without isFallback, both empty pageProps and the /undefined og:url are needed.
+    og_undefined = '<meta property="og:url" content="https://throne.com/undefined"/>'
+    empty_props = {"props": {"pageProps": {}}, "page": "/[slug]"}
+    assert throne._is_fallback_shell(og_undefined + _next_data_html(empty_props))
+    assert not throne._is_fallback_shell(_next_data_html(empty_props))
+    assert not throne._is_fallback_shell(og_undefined)
+    populated_with_undefined_og = og_undefined + _next_data_html(
+        {
+            "props": {"pageProps": {"items": [{"name": "A", "price": 1}]}},
+            "page": "/[slug]",
+            "isFallback": False,
+        }
     )
-    assert throne._is_fallback_shell(
-        '<meta property="og:url" content="https://throne.com/undefined"/>'
-    )
+    assert not throne._is_fallback_shell(populated_with_undefined_og)
     populated = _next_data_html(
         {
             "props": {"pageProps": {"items": [{"name": "A", "price": 1}]}},
@@ -141,6 +149,46 @@ def test_fetch_items_reports_persistent_fallback_shell(
     write.assert_called_once_with("throne", "List", shell)
     jsonld.assert_not_called()
     grid.assert_not_called()
+
+
+def test_fetch_items_keeps_http_error_reason_but_dumps_earlier_shell(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Shells then an HTTP error report the HTTP error but keep the shell dump."""
+    shell = _fallback_shell_html()
+    responses: list[object] = [mock.Mock(text=shell)] * 4
+    error_response = mock.Mock()
+    error_response.raise_for_status.side_effect = throne.requests.HTTPError("503")
+    responses.append(error_response)
+    monkeypatch.setattr(throne.SESSION, "get", mock.Mock(side_effect=responses))
+    monkeypatch.setattr(throne._fetch.retry, "sleep", mock.Mock())
+    dump = tmp_path / "shell.html"
+    write = mock.Mock(return_value=dump)
+    monkeypatch.setattr(throne, "write_dump", write)
+
+    result = throne.fetch_items("creator", "List")
+
+    assert not result.complete
+    assert "fetch_failed_after_retries" in (result.failure_reason or "")
+    assert result.dump_paths == [dump]
+    write.assert_called_once_with("throne", "List", shell)
+
+
+def test_fetch_items_http_errors_without_shell_have_no_dump(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Plain HTTP failures after retries produce no dump."""
+    error_response = mock.Mock()
+    error_response.raise_for_status.side_effect = throne.requests.HTTPError("503")
+    monkeypatch.setattr(throne.SESSION, "get", mock.Mock(return_value=error_response))
+    monkeypatch.setattr(throne._fetch.retry, "sleep", mock.Mock())
+    write = mock.Mock()
+    monkeypatch.setattr(throne, "write_dump", write)
+
+    result = throne.fetch_items("creator", "List")
+
+    assert result.dump_paths == []
+    write.assert_not_called()
 
 
 def test_fetch_items_retries_shell_then_parses(
