@@ -9,7 +9,13 @@ from typing import Any
 
 import requests
 from bs4 import BeautifulSoup, Tag
-from tenacity import RetryError, retry, stop_after_attempt, wait_exponential_jitter
+from tenacity import (
+    RetryError,
+    retry,
+    retry_if_exception_type,
+    stop_after_attempt,
+    wait_exponential_jitter,
+)
 
 from core.dumps import write_dump
 from core.logger import get_logger
@@ -46,10 +52,55 @@ def _extract_slug(identifier: str) -> str:
     return s.split("/", 1)[0]
 
 
-@retry(wait=wait_exponential_jitter(initial=1, max=30), stop=stop_after_attempt(5))
+class ThroneFallbackShellError(Exception):
+    """Throne returned a Next.js fallback shell instead of the wishlist page.
+
+    The shell is served with HTTP 200 when the creator's slug is not yet in
+    Throne's static/ISR cache (for example right after a deploy). It carries no
+    wishlist data, but a retry usually returns the populated page.
+    """
+
+    def __init__(self, url: str, body: str) -> None:
+        super().__init__(f"Throne returned a fallback shell for {url}")
+        self.url = url
+        self.body = body
+
+
+def _is_fallback_shell(html: str) -> bool:
+    """Return True when the page is a Next.js fallback shell with no wishlist data."""
+    soup = BeautifulSoup(html, "html.parser")
+    script = soup.find("script", id="__NEXT_DATA__")
+    if script and script.string:
+        try:
+            data = json.loads(script.string)
+        except ValueError:
+            data = None
+        if isinstance(data, dict):
+            if data.get("isFallback") is True:
+                return True
+            props = data.get("props")
+            page_props = props.get("pageProps") if isinstance(props, dict) else None
+            if data.get("page") == "/[slug]" and page_props == {}:
+                return True
+    og_url = soup.find("meta", attrs={"property": "og:url"})
+    content = og_url.get("content") if isinstance(og_url, Tag) else None
+    return isinstance(content, str) and content.rstrip("/").endswith("/undefined")
+
+
+@retry(
+    wait=wait_exponential_jitter(initial=1, max=30),
+    stop=stop_after_attempt(5),
+    retry=retry_if_exception_type(
+        (requests.RequestException, ThroneFallbackShellError)
+    ),
+)
 def _fetch(url: str) -> str:
+    """Fetch a Throne page, retrying HTTP errors and fallback-shell responses."""
     r = SESSION.get(url, timeout=30)
     r.raise_for_status()
+    if _is_fallback_shell(r.text):
+        logger.warning("Throne returned a fallback shell for %s; will retry", url)
+        raise ThroneFallbackShellError(url, r.text)
     return r.text
 
 
@@ -338,6 +389,14 @@ def _extract_items_grid(html: str) -> list[Item] | None:
     return list(uniq.values())
 
 
+def _shell_dump_paths(
+    wishlist_name: str | None, error: ThroneFallbackShellError
+) -> list[Path | str]:
+    """Dump the last fallback-shell body for diagnostics."""
+    path = write_dump("throne", wishlist_name, error.body)
+    return [path] if path else []
+
+
 def fetch_items(
     identifier: str,
     wishlist_name: str | None = None,
@@ -355,6 +414,17 @@ def fetch_items(
         html = _fetch(url)
         dump_path = write_dump("throne", wishlist_name, html)
     except RetryError as e:
+        last = e.last_attempt.exception() if e.last_attempt else None
+        if isinstance(last, ThroneFallbackShellError):
+            logger.error(
+                "Throne kept returning a fallback shell for %s after retries", url
+            )
+            return FetchResult(
+                items=[],
+                dump_paths=_shell_dump_paths(wishlist_name, last),
+                complete=False,
+                failure_reason="throne_fallback_shell",
+            )
         logger.error("Throne fetch failed for %s after retries: %s", url, e)
         return FetchResult(
             items=[],
