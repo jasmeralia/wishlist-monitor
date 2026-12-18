@@ -83,6 +83,11 @@ def test_is_fallback_shell_detects_shell_only() -> None:
         }
     )
     assert not throne._is_fallback_shell(populated_with_undefined_og)
+    # An explicit isFallback:false wins over both weak signals.
+    explicit_false = og_undefined + _next_data_html(
+        {**empty_props, "isFallback": False}
+    )
+    assert not throne._is_fallback_shell(explicit_false)
     populated = _next_data_html(
         {
             "props": {"pageProps": {"items": [{"name": "A", "price": 1}]}},
@@ -172,6 +177,26 @@ def test_fetch_items_keeps_http_error_reason_but_dumps_earlier_shell(
     assert "fetch_failed_after_retries" in (result.failure_reason or "")
     assert result.dump_paths == [dump]
     write.assert_called_once_with("throne", "List", shell)
+
+
+def test_fetch_items_unexpected_error_after_shell_dumps_and_clears_state(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A non-retryable error after a shell keeps the shell dump and clears state."""
+    shell = _fallback_shell_html()
+    responses: list[object] = [mock.Mock(text=shell), RuntimeError("boom")]
+    monkeypatch.setattr(throne.SESSION, "get", mock.Mock(side_effect=responses))
+    monkeypatch.setattr(throne._fetch.retry, "sleep", mock.Mock())
+    dump = tmp_path / "shell.html"
+    write = mock.Mock(return_value=dump)
+    monkeypatch.setattr(throne, "write_dump", write)
+
+    result = throne.fetch_items("creator", "List")
+
+    assert result.failure_reason == "unexpected_error: boom"
+    assert result.dump_paths == [dump]
+    write.assert_called_once_with("throne", "List", shell)
+    assert not throne._LAST_SHELL_BODIES
 
 
 def test_fetch_items_http_errors_without_shell_have_no_dump(

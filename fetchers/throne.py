@@ -55,9 +55,8 @@ def _extract_slug(identifier: str) -> str:
 class ThroneFallbackShellError(Exception):
     """Throne returned a Next.js fallback shell instead of the wishlist page.
 
-    The shell is served with HTTP 200 when the creator's slug is not yet in
-    Throne's static/ISR cache (for example right after a deploy). It carries no
-    wishlist data, but a retry usually returns the populated page.
+    The shell is served with HTTP 200 and carries no wishlist data. The cause on
+    Throne's side is not established; it is treated as transient and retried.
     """
 
     def __init__(self, url: str, body: str) -> None:
@@ -69,7 +68,7 @@ class ThroneFallbackShellError(Exception):
 def _is_fallback_shell(html: str) -> bool:
     """Return True when the page is a Next.js fallback shell with no wishlist data.
 
-    ``isFallback: true`` is conclusive. Without it, an empty ``pageProps`` on
+    An explicit boolean ``isFallback`` is conclusive. Without it, an empty ``pageProps`` on
     ``/[slug]`` and an ``og:url`` ending in ``/undefined`` must both be present, so
     a single weak signal cannot discard an otherwise parseable wishlist page.
     """
@@ -83,8 +82,9 @@ def _is_fallback_shell(html: str) -> bool:
         return False
     if not isinstance(data, dict):
         return False
-    if data.get("isFallback") is True:
-        return True
+    fallback_flag = data.get("isFallback")
+    if isinstance(fallback_flag, bool):
+        return fallback_flag
     props = data.get("props")
     page_props = props.get("pageProps") if isinstance(props, dict) else None
     if data.get("page") != "/[slug]" or page_props != {}:
@@ -451,9 +451,10 @@ def fetch_items(
         )
     except Exception as e:  # pylint: disable=broad-exception-caught  # noqa: BLE001
         logger.error("Throne fetch threw unexpected exception for %s: %s", url, e)
+        shell_body = _LAST_SHELL_BODIES.pop(url, None)
         return FetchResult(
             items=[],
-            dump_paths=[],
+            dump_paths=_shell_dump_paths(wishlist_name, shell_body),
             complete=False,
             failure_reason=f"unexpected_error: {e}",
         )
