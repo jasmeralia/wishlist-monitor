@@ -1,6 +1,7 @@
 """Unit tests for Throne wishlist extraction strategies."""
 
 import json
+import logging
 import os
 import tempfile
 from pathlib import Path
@@ -46,6 +47,199 @@ def test_fetch_returns_response_text(monkeypatch: pytest.MonkeyPatch) -> None:
     assert throne._fetch("https://throne.com/creator") == "<html>ok</html>"
     get.assert_called_once_with("https://throne.com/creator", timeout=30)
     response.raise_for_status.assert_called_once_with()
+
+
+def _fallback_shell_html() -> str:
+    """Reproduce the Next.js fallback shell Throne served in failed polls."""
+    payload = {
+        "props": {"pageProps": {}, "__N_SSG": True},
+        "page": "/[slug]",
+        "query": {},
+        "buildId": "abc",
+        "isFallback": True,
+    }
+    return (
+        '<html><head><meta property="og:url" content="https://throne.com/undefined"/>'
+        '<script type="application/ld+json">{"@type":"Organization","name":"Throne"}'
+        "</script></head><body>"
+        '<a href="/undefined">Wishlist $5</a>'
+        f"{_next_data_html(payload)}</body></html>"
+    )
+
+
+def test_is_fallback_shell_detects_shell_only() -> None:
+    """Only fallback shells are flagged, not populated or malformed pages."""
+    assert throne._is_fallback_shell(_fallback_shell_html())
+    # Without isFallback, both empty pageProps and the /undefined og:url are needed.
+    og_undefined = '<meta property="og:url" content="https://throne.com/undefined"/>'
+    empty_props = {"props": {"pageProps": {}}, "page": "/[slug]"}
+    assert throne._is_fallback_shell(og_undefined + _next_data_html(empty_props))
+    assert not throne._is_fallback_shell(_next_data_html(empty_props))
+    assert not throne._is_fallback_shell(og_undefined)
+    populated_with_undefined_og = og_undefined + _next_data_html(
+        {
+            "props": {"pageProps": {"items": [{"name": "A", "price": 1}]}},
+            "page": "/[slug]",
+            "isFallback": False,
+        }
+    )
+    assert not throne._is_fallback_shell(populated_with_undefined_og)
+    # An explicit isFallback:false wins over both weak signals.
+    explicit_false = og_undefined + _next_data_html(
+        {**empty_props, "isFallback": False}
+    )
+    assert not throne._is_fallback_shell(explicit_false)
+    populated = _next_data_html(
+        {
+            "props": {"pageProps": {"items": [{"name": "A", "price": 1}]}},
+            "page": "/[slug]",
+            "isFallback": False,
+        }
+    )
+    assert not throne._is_fallback_shell(populated)
+    assert not throne._is_fallback_shell(
+        _next_data_html({"items": [{"id": "one", "name": "One", "price": 10}]})
+    )
+    assert not throne._is_fallback_shell("<html></html>")
+    assert not throne._is_fallback_shell('<script id="__NEXT_DATA__">{bad</script>')
+
+
+def test_fetch_raises_on_fallback_shell(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A 200 response carrying a fallback shell is raised for retry."""
+    response = mock.Mock(text=_fallback_shell_html())
+    monkeypatch.setattr(throne.SESSION, "get", mock.Mock(return_value=response))
+    monkeypatch.setattr(throne._fetch.retry, "sleep", mock.Mock())
+
+    with pytest.raises(RetryError) as excinfo:
+        throne._fetch("https://throne.com/creator")
+
+    last = excinfo.value.last_attempt.exception()
+    assert isinstance(last, throne.ThroneFallbackShellError)
+    assert last.body == response.text
+    assert throne.SESSION.get.call_count == 5  # type: ignore[attr-defined]
+
+
+def test_fetch_recovers_after_transient_fallback_shell(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A shell followed by a real page succeeds on retry."""
+    good = _next_data_html({"items": [{"id": "one", "name": "One", "price": 10}]})
+    responses = [mock.Mock(text=_fallback_shell_html()), mock.Mock(text=good)]
+    monkeypatch.setattr(throne.SESSION, "get", mock.Mock(side_effect=responses))
+    monkeypatch.setattr(throne._fetch.retry, "sleep", mock.Mock())
+
+    assert throne._fetch("https://throne.com/creator") == good
+
+
+def test_fetch_items_reports_persistent_fallback_shell(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A persistent shell yields a dedicated reason and keeps the last body dump."""
+    shell = _fallback_shell_html()
+    response = mock.Mock(text=shell)
+    monkeypatch.setattr(throne.SESSION, "get", mock.Mock(return_value=response))
+    monkeypatch.setattr(throne._fetch.retry, "sleep", mock.Mock())
+    dump = tmp_path / "shell.html"
+    write = mock.Mock(return_value=dump)
+    monkeypatch.setattr(throne, "write_dump", write)
+    jsonld = mock.Mock(return_value=None)
+    grid = mock.Mock(return_value=None)
+    monkeypatch.setattr(throne, "_extract_items_jsonld", jsonld)
+    monkeypatch.setattr(throne, "_extract_items_grid", grid)
+
+    result = throne.fetch_items("creator", "List")
+
+    assert not result.complete
+    assert result.failure_reason == "throne_fallback_shell"
+    assert result.dump_paths == [dump]
+    assert not any(record.levelno >= logging.ERROR for record in caplog.records)
+    write.assert_called_once_with("throne", "List", shell)
+    jsonld.assert_not_called()
+    grid.assert_not_called()
+
+
+def test_fetch_items_keeps_http_error_reason_but_dumps_earlier_shell(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Shells then an HTTP error report the HTTP error but keep the shell dump."""
+    shell = _fallback_shell_html()
+    responses: list[object] = [mock.Mock(text=shell)] * 4
+    error_response = mock.Mock()
+    error_response.raise_for_status.side_effect = throne.requests.HTTPError("503")
+    responses.append(error_response)
+    monkeypatch.setattr(throne.SESSION, "get", mock.Mock(side_effect=responses))
+    monkeypatch.setattr(throne._fetch.retry, "sleep", mock.Mock())
+    dump = tmp_path / "shell.html"
+    write = mock.Mock(return_value=dump)
+    monkeypatch.setattr(throne, "write_dump", write)
+
+    result = throne.fetch_items("creator", "List")
+
+    assert not result.complete
+    assert "fetch_failed_after_retries" in (result.failure_reason or "")
+    assert result.dump_paths == [dump]
+    write.assert_called_once_with("throne", "List", shell)
+
+
+def test_fetch_items_unexpected_error_after_shell_dumps_and_clears_state(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A non-retryable error after a shell keeps the shell dump and clears state."""
+    shell = _fallback_shell_html()
+    responses: list[object] = [mock.Mock(text=shell), RuntimeError("boom")]
+    monkeypatch.setattr(throne.SESSION, "get", mock.Mock(side_effect=responses))
+    monkeypatch.setattr(throne._fetch.retry, "sleep", mock.Mock())
+    dump = tmp_path / "shell.html"
+    write = mock.Mock(return_value=dump)
+    monkeypatch.setattr(throne, "write_dump", write)
+
+    result = throne.fetch_items("creator", "List")
+
+    assert result.failure_reason == "unexpected_error: boom"
+    assert result.dump_paths == [dump]
+    write.assert_called_once_with("throne", "List", shell)
+    assert not throne._LAST_SHELL_BODIES
+
+
+def test_fetch_items_http_errors_without_shell_have_no_dump(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Plain HTTP failures after retries produce no dump."""
+    error_response = mock.Mock()
+    error_response.raise_for_status.side_effect = throne.requests.HTTPError("503")
+    monkeypatch.setattr(throne.SESSION, "get", mock.Mock(return_value=error_response))
+    monkeypatch.setattr(throne._fetch.retry, "sleep", mock.Mock())
+    write = mock.Mock()
+    monkeypatch.setattr(throne, "write_dump", write)
+
+    result = throne.fetch_items("creator", "List")
+
+    assert result.dump_paths == []
+    write.assert_not_called()
+
+
+def test_fetch_items_retries_shell_then_parses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A transient shell is retried and the following real page is parsed."""
+    good = _next_data_html({"items": [{"id": "one", "name": "One", "price": 10}]})
+    responses = [mock.Mock(text=_fallback_shell_html()), mock.Mock(text=good)]
+    monkeypatch.setattr(throne.SESSION, "get", mock.Mock(side_effect=responses))
+    monkeypatch.setattr(throne._fetch.retry, "sleep", mock.Mock())
+    monkeypatch.setattr(throne, "write_dump", mock.Mock(return_value=None))
+
+    result = throne.fetch_items("creator", "List")
+
+    assert result.complete
+    assert [item.item_id for item in result.items] == ["one"]
+
+
+def test_extractors_reject_fallback_shell() -> None:
+    """No extraction strategy accepts the fallback shell."""
+    shell = _fallback_shell_html()
+    assert throne._extract_items_next_data(shell) is None
+    assert throne._extract_items_jsonld(shell) is None
+    assert throne._extract_items_grid(shell) is None
 
 
 def test_next_data_returns_none_for_missing_invalid_or_empty_payload() -> None:

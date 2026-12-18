@@ -351,6 +351,11 @@ THRONE_PROXY_URL=""              # optional HTTP(S) proxy for Throne requests
 THRONE_DEBUG_LOG_SAMPLES="true"  # log a few parsed items when debug logging is enabled
 ```
 
+Throne occasionally serves a Next.js "fallback shell" (HTTP 200, no wishlist data)
+instead of the real page. The fetcher detects it and retries with the same backoff
+as HTTP errors (5 attempts). If it persists, the poll is recorded as incomplete with
+`failure_reason="throne_fallback_shell"` and nothing is diffed or notified.
+
 ### Honey Birdette fetcher
 
 ```bash

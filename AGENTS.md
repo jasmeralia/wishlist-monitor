@@ -177,6 +177,17 @@ defaults used elsewhere:
 readded-item diagnostics stay accurate); the toggles only affect what's
 included in the notification email itself.
 
+**Fallback-shell handling:** Throne sometimes returns HTTP 200 with a Next.js
+fallback shell instead of the wishlist page. `_is_fallback_shell` treats
+`isFallback: true` in `__NEXT_DATA__` as conclusive; without it, both an empty
+`pageProps` on `/[slug]` and an `og:url` ending in `/undefined` are required, so a
+single weak signal never discards a parseable page. `_fetch` treats the shell as retryable
+(`ThroneFallbackShellError`, same 5-attempt jittered backoff as HTTP errors). If
+every attempt is a shell, `fetch_items` returns `complete=False` with
+`failure_reason="throne_fallback_shell"` and dumps the last shell body, so the
+diff/save/notify step is skipped. If shells are followed by a different final
+error, that error stays the failure reason but the last shell body is still dumped.
+
 ## Adding a New Platform
 
 1. Create `fetchers/<platform>.py` with a
