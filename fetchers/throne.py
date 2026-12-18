@@ -432,9 +432,6 @@ def fetch_items(
         shell_body = _LAST_SHELL_BODIES.pop(url, None)
         last = e.last_attempt.exception() if e.last_attempt else None
         if isinstance(last, ThroneFallbackShellError):
-            logger.error(
-                "Throne kept returning a fallback shell for %s after retries", url
-            )
             return FetchResult(
                 items=[],
                 dump_paths=_shell_dump_paths(wishlist_name, last.body),

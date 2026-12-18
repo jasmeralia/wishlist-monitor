@@ -1,6 +1,7 @@
 """Unit tests for Throne wishlist extraction strategies."""
 
 import json
+import logging
 import os
 import tempfile
 from pathlib import Path
@@ -131,7 +132,7 @@ def test_fetch_recovers_after_transient_fallback_shell(
 
 
 def test_fetch_items_reports_persistent_fallback_shell(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     """A persistent shell yields a dedicated reason and keeps the last body dump."""
     shell = _fallback_shell_html()
@@ -151,6 +152,7 @@ def test_fetch_items_reports_persistent_fallback_shell(
     assert not result.complete
     assert result.failure_reason == "throne_fallback_shell"
     assert result.dump_paths == [dump]
+    assert not any(record.levelno >= logging.ERROR for record in caplog.records)
     write.assert_called_once_with("throne", "List", shell)
     jsonld.assert_not_called()
     grid.assert_not_called()
